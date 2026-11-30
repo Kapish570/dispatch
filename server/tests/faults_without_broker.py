@@ -5,7 +5,7 @@
 2. after_external_before_commit: обробник гине після дії симулятора, до локальної фіксації; повтор
    з тим самим ключем постачальника повертає збережений результат — ефект у симуляторі один.
 
-    cd server && FAULTS=on FAULT_DIR=/tmp/faults uv run python tests/faults_without_broker.py http://localhost:8080
+    cd server && FAULTS=on FAULT_DIR=<каталог прапорців> uv run python tests/faults_without_broker.py http://localhost:8080
 """
 
 import asyncio

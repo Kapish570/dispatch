@@ -28,3 +28,7 @@ scenarios={'passed': 3} requests=12 skipped_starts=0
 стрічка застосована без пропусків і дублів: 1, 2, 3, 4
 ### Web О6.2: збережені запити клієнта v1 до нової версії
 scenarios={'passed': 1} requests=5 skipped_starts=0
+### Правило часу картки: строк підтвердження сплив → заявка переходить іншій команді (accept_deadline у минулому)
+створено, команда: saltivka-t1
+POST /v1/requests/{id}/dispatches → 202
+тепер команда: saltivka-t2, версія 2; saltivka-t1 — free, busy району = 1; сповіщення team.reassigned

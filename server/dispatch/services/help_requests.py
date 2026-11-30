@@ -248,6 +248,26 @@ async def staff_queue(staff: dict[str, Any], limit: int) -> list[dict[str, Any]]
     return [view(r) for r in rows]
 
 
+async def _reassign_if_expired(conn, row: dict[str, Any]) -> dict[str, Any]:
+    """Правило часу картки: команда підтверджує призначення до accept_deadline; заявка рівно на межі строку
+    переходить іншій команді. Нова команда береться тим самим правилом assign_team() (стара ще зайнята,
+    тож не буде вибрана повторно), стара звільняється — усе в транзакції передачі команді."""
+    now = await requests_repo.district_now(conn, row["district_id"])
+    if not time_rules.is_accept_expired(row["accept_deadline"], now):
+        return row
+    new_team = await requests_repo.assign_team(conn, row["district_id"], row["kits"])
+    if new_team is None:
+        raise NoFreeTeam("Строк підтвердження сплив, а іншої вільної команди в районі немає")
+    await requests_repo.release_team(conn, row["team_id"])
+    old_team = row["team_id"]
+    row = await requests_repo.reassign(conn, row["id"], new_team, time_rules.accept_deadline(now))
+    data = {"request_id": row["id"], "old_team_id": old_team, "team_id": new_team}
+    await outbox.add(conn, outbox.DOMAIN_EVENTS, row["id"], "team.reassigned", {**data, "version": row["version"]})
+    await notify(conn, row["user_id"], f"{row['id']}:reassigned:{row['version']}", "team.reassigned", data)
+    log("request.reassigned", request=row["id"], old_team=old_team, team=new_team)
+    return row
+
+
 async def dispatch(user: dict[str, Any], request_id: str, idempotency_key: str | None) -> Result:
     """Довга операція (О4.1): «передати команді» → 202, Location: /v1/operations/{op}, Retry-After.
     Операція й подія dispatch.requested записуються однією транзакцією; брокеру подію надсилає публікатор.
@@ -263,6 +283,7 @@ async def dispatch(user: dict[str, Any], request_id: str, idempotency_key: str |
             raise NotFound()
         if row["status"] != "assigned":
             raise WrongState(f"Передати команді можна лише призначену заявку (зараз {row['status']})")
+        row = await _reassign_if_expired(conn, row)
         op_id = str(uuid.uuid4())
         op = await operations_repo.insert(conn, op_id, user["id"], request_id)
         await outbox.add(

@@ -17,7 +17,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if config.EXECUTION == "ray":  # ЛР3: клієнт кластера Ray (той самий образ і версія Ray)
         import ray
 
-        ray.init(address=config.RAY_ADDRESS, log_to_driver=False)
+        ray.init(address=config.RAY_ADDRESS)
     assignment_queue.start()  # О1.2, О1.3: обмежена черга й пул обробників
     # Д1.4: SIGTERM → нові запити 503, прийняті обробляються до кінця, потім процес завершується
     lifecycle.install_sigterm(on_drain=assignment_queue.drain)

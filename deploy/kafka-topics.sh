@@ -1,6 +1,6 @@
 #!/bin/sh
-# Creates the topics "name:partitions" listed in TOPICS (the kafka-init service runs it once).
-# Existing topics are kept (kafka-topics.sh from the DPC course kit).
+# Створює теми "назва:партиції" зі змінної TOPICS (один раз, сервіс kafka-init). Наявні теми зберігаються.
+# Скрипт — з каркаса курсу DPC (configs/kafka/topics.sh).
 set -eu
 
 BIN=/opt/kafka/bin

@@ -413,6 +413,9 @@ paths:
 
         симулятор із ключем = id операції. Повтор із тим самим `Idempotency-Key` повертає ту саму операцію.
 
+        Якщо строк підтвердження (`accept_deadline`) уже сплив, у тій самій транзакції заявка переходить іншій вільній
+        команді району (немає — 409).
+
         '
       x-course: long-operation
       parameters:
@@ -923,6 +926,7 @@ components:
           - team.on_way
           - dispatch.failed
           - request.done
+          - team.reassigned
         payload:
           type: object
         created_at:

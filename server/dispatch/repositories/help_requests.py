@@ -91,6 +91,15 @@ async def update_address(
     return await cur.fetchone()
 
 
+async def reassign(conn: AsyncConnection, request_id: str, team_id: str, deadline: datetime) -> dict[str, Any]:
+    cur = await conn.execute(
+        """UPDATE help_request SET team_id = %s, accept_deadline = %s, version = version + 1
+            WHERE id = %s RETURNING *""",
+        (team_id, deadline, request_id),
+    )
+    return await cur.fetchone()
+
+
 async def set_status(conn: AsyncConnection, request_id: str, status: str) -> dict[str, Any]:
     cur = await conn.execute(
         "UPDATE help_request SET status = %s, version = version + 1 WHERE id = %s RETURNING *", (status, request_id)

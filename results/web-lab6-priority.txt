@@ -4,7 +4,7 @@ applied  009_priority_expand.sql
 scenarios={'passed': 3} requests=15 skipped_starts=0
    priority: 3 NULL із 3
 2) звуження ДО заповнення відхиляється міграцією 010:
-psql:/home/claude/proj/db/migrations/010_priority_contract.sql:9: ERROR:  priority is not backfilled yet: run python -m dispatch.tools.backfill_priority
+psql:db/migrations/010_priority_contract.sql:9: ERROR:  priority is not backfilled yet: run python -m dispatch.tools.backfill_priority
 3) заповнення порціями по 2 рядки, стара версія ще працює
 backfilled 3 rows, 0 still NULL
    priority: 0 NULL із 3

@@ -1,7 +1,6 @@
 """Таблиця вихідних подій (Transactional Outbox, Web О4.2) і позначки обробника (О4.3)."""
 
 import uuid
-from datetime import datetime
 from typing import Any
 
 from psycopg import AsyncConnection
@@ -43,8 +42,3 @@ async def mark_processed(conn: AsyncConnection, handler: str, event_id: str) -> 
         (handler, event_id),
     )
     return await cur.fetchone() is not None
-
-
-def envelope(event_id: str, type_: str, entity_id: str, version: int, at: datetime, data: dict) -> dict[str, Any]:
-    """Подія містить стабільний id, тип, ідентифікатор і версію сутності та час (О4.2)."""
-    return {"id": event_id, "type": type_, "entity_id": entity_id, "version": version, "time": at.isoformat(), **data}

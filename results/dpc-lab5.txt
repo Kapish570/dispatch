@@ -5,7 +5,6 @@
 == О5.1: duplicates (5 % точних копій тих самих подій) — результат як для normal
   потік = пакет: True меж: 24 []
 == О5.4: kill -9 потокової задачі після 3 мікропакетів, перезапуск із тієї самої контрольної точки
-/tmp/stream_local.sh: line 8: 28539 Killed                  STREAM_SOURCE=files STREAM_DIR=$IN CHECKPOINT=$CK WATERMARK_MINUTES=$2 spark-submit --master "local[2]" --conf spark.ui.port=4041 --conf spark.sql.shuffle.partitions=4 /home/claude/proj/spark/jobs/stream.py > /tmp/stream-run.log 2>&1
   примусово завершено після 3 мікропакетів; записано меж: 3
   потік = пакет: True меж: 24 []
   записів на (район, межу), максимум: 1

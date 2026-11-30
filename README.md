@@ -20,7 +20,7 @@
 | Головна операція | `POST /v1/requests`: подати заявку й одразу призначити вільну команду району |
 | Інваріант | **команда виконує одну заявку**: часткова унікальна умова `help_request(team_id) WHERE status IN (assigned, on_way)` + функція `assign_team()` |
 | Точні величини | набори допомоги `kits` — цілі, видається не більше, ніж є в команди (`CHECK kits_available >= 0`) |
-| Час | команда підтверджує призначення до `accept_deadline = created_at + 10 хв`; рівно на межі — строк сплив (`domain/time_rules.py`, чиста функція) |
+| Час | команда підтверджує призначення до `accept_deadline = created_at + 10 хв`; рівно на межі строк сплив і під час передачі команді заявка переходить іншій вільній команді (`domain/time_rules.py` — чиста функція, `help_requests._reassign_if_expired`) |
 | Пріоритет (ЛР6) | 1 — терміново, 2 — звичайний, 3 — низький; заявки без пріоритету — 2 |
 | DPC: повільний виклик | «зв'язок із командою», 200–900 мс; ефект — підтверджене призначення, ключ `request_id` |
 | DPC: розрахунок ЛР2 | λ(t) = A·t·e^(−t/τ), A = 40 заявок/год, τ = 3 год, [0; 12]; еталон через первісну −Aτ(t+τ)e^(−t/τ) |
@@ -134,7 +134,7 @@ python -m http.server 8081 --bind 127.0.0.1 --directory client   # клієнт:
 Перевірки:
 
 ```sh
-cd server && uv run python -m unittest discover -s tests && cd ..     # 19 модульних тестів
+cd server && uv run python -m unittest discover -s tests && cd ..     # 21 модульний тест
 npx @redocly/cli lint openapi/web.yaml openapi/dpc.yaml
 export API_TOKEN=dev-token
 sh scenarios/run_all.sh            # усі підготовлені сценарії (або: run_all.sh web | dpc)
@@ -169,6 +169,7 @@ sh scenarios/run_all.sh            # усі підготовлені сцена�
 | О6.3 завершення | `infra/lifecycle.py`: SIGTERM → `/ready` 503 → дочекатися запитів; worker доробляє повідомлення; шлюз — 1012 | `web_load.py` під час `tools/rolling-update.sh` |
 | О6.4 оновлення | `tools/rolling-update.sh` (каркас) + `scenarios/web_load.py`, `error_rate.py` | розд. 7 |
 | Д1.1, Д2.4, Д2.5 | чиста функція часу; PATCH з If-Match (412/428); повторне скасування | тести, `web_flow.py` |
+| Правило часу картки | прострочене призначення → інша команда в транзакції передачі | `results/web-lab1-3.txt` |
 
 ### DPC
 

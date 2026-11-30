@@ -1,31 +1,21 @@
-# Симулятор зовнішньої системи (ЛР4)
+# Симулятор «зв'язок із командою» (Web ЛР4)
 
-Повільний постачальник із вашої картки (платіжний шлюз, кур'єр, замок самоката). Працює як
-сервіс `external-sim` (порт 8090). Налаштування задають змінні `SIM_*` у `.env`.
+Код — симулятор зовнішньої системи з каркаса курсу Web, без змін. Для C30 він налаштований змінними в
+`compose.yaml` (сервіс `external-sim`, порт 8090) й імітує зв'язок диспетчерської з волонтерською командою.
 
-| Змінна | Типово | Що задає |
+| Змінна | Значення в проєкті | Що задає |
 |---|---|---|
-| `SIM_NAME`, `SIM_ROUTE` | `provider`, `/operations` | назва постачальника й маршрут операції |
-| `SIM_DELAY_MS` | `1000-8000` | затримка відповіді |
-| `SIM_REJECT_SHARE`, `SIM_REJECT_REASONS` | `0.2` | частка відмов за змістом і їхні причини через `\|` |
-| `SIM_ERROR_SHARE` | `0.05` | частка тимчасових `503` |
-| `SIM_SEED` | порожньо | відтворюваний вибір результату й затримки |
-| `SIM_STATE_FILE` | `/data/state.jsonl` у Compose і Swarm | файл збережених результатів. Його каталог підключено як постійний том |
+| `SIM_NAME`, `SIM_ROUTE` | `team-link`, `/dispatch` | назва й маршрут операції |
+| `SIM_DELAY_MS` | `1000-5000` | відповідь за 1–5 с (картка) |
+| `SIM_ERROR_SHARE` | `0.1` | 10 % «не відповідає» — тимчасовий `503` |
+| `SIM_REJECT_SHARE`, `SIM_REJECT_REASONS` | `0.1` | відмова команди за змістом (`rejected`) |
+| `SIM_STATE_FILE` | `/simdata/state.jsonl` | остаточні результати переживають перезапуск |
 
-| Маршрут | Що робить |
-|---|---|
-| `POST {SIM_ROUTE}` з `Idempotency-Key` | `200` зі `status: accepted` чи `rejected` або `503` |
-| `GET /effects?key=…` | ефекти за ключами – на кожен ключ не більше одного |
-| `POST /admin/unavailable?seconds=N` | `503` на всі нові звернення N секунд |
-| `POST /admin/reset` | забути все (409, поки операції виконуються) |
-
-За наявності `SIM_STATE_FILE` на збереженому томі симулятор пам'ятає остаточний результат за ключем і після перезапуску. Тому повтор не створює
-другого ефекту. Відповідь `503` не запам'ятовується. Ключ – ідентифікатор вашої операції.
-
-Приклад для `SIM_ROUTE=/deliveries` з `.env.example`:
+Обробник (`server/dispatch/services/dispatch_worker.py`) викликає `POST /dispatch` з `Idempotency-Key` = id
+операції. Повтор із тим самим ключем повертає збережений результат без другого ефекту; `503` не запам'ятовується.
 
 ```sh
-curl -s -X POST localhost:8090/deliveries -H "Idempotency-Key: op-1" -d '{}'
-curl -s "localhost:8090/effects?key=op-1"
-curl -s -X POST "localhost:8090/admin/unavailable?seconds=30"
+curl -s -X POST localhost:8090/dispatch -H "Idempotency-Key: op-1" -d '{}'
+curl -s "localhost:8090/effects?key=op-1"                  # на ключ не більше одного ефекту (О4.4)
+curl -s -X POST "localhost:8090/admin/unavailable?seconds=30"   # зовнішня система недоступна
 ```
