@@ -1,0 +1,1022 @@
+# Контракт частини Web теми C30 «Диспетчерська допомоги» (OpenAPI 3.1), ЛР1–ЛР6.
+# x-course — роль маршруту для засобу check: main, list, object, update, cancel, staff-action, long-operation.
+# Приклади: головна операція normal, scarce (x-capacity: 3), missing (404); update normal і forbidden (422).
+# Значення прикладів і облікові записи існують у тестових даних db/migrations/004_seed.sql.
+openapi: 3.1.0
+info:
+  title: Диспетчерська допомоги — Web
+  version: 2.0.0
+  description: 'Люди подають заявки на допомогу (доставка ліків, супровід); система одразу призначає
+
+    вільну волонтерську команду району. Інваріант — команда виконує одну заявку.
+
+
+    Помилки — Problem Details (RFC 9457, `application/problem+json`). Ідентифікатори — рядки.
+
+    Моменти часу — RFC 3339 зі зміщенням; клієнт показує їх у зоні області (Europe/Kyiv).
+
+    Доступ (ЛР3): `Authorization: Bearer <токен>` з `POST /v1/auth/login`; облікові записи — у прикладах входу.
+
+    '
+servers:
+- url: http://localhost:8080
+security:
+- bearerAuth: []
+tags:
+- name: service
+  description: Службові маршрути
+- name: auth
+  description: Вхід і доступ (ЛР3)
+- name: requests
+  description: Заявки на допомогу
+- name: operations
+  description: Довгі операції (ЛР4)
+- name: notifications
+  description: Сповіщення (ЛР5)
+- name: staff
+  description: Функції персоналу
+paths:
+  /health:
+    get:
+      tags:
+      - service
+      operationId: getHealth
+      summary: Перевірка живучості процесу, без звернення до бази
+      security: []
+      responses:
+        '200':
+          description: Процес відповідає
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  instance:
+                    type: string
+              example:
+                status: ok
+                instance: app-a
+  /ready:
+    get:
+      tags:
+      - service
+      operationId: getReady
+      summary: Готовність приймати запити (база доступна, процес не завершується)
+      security: []
+      responses:
+        '200':
+          description: Готовий
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/auth/login:
+    post:
+      tags:
+      - auth
+      operationId: login
+      summary: Вхід (непрозорий токен; сервер зберігає лише його SHA-256)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - login
+              - password
+              properties:
+                login:
+                  type: string
+                password:
+                  type: string
+                  format: password
+            examples:
+              user:
+                value:
+                  login: applicant1
+                  password: applicant1-pass
+              user2:
+                value:
+                  login: applicant2
+                  password: applicant2-pass
+              staff:
+                value:
+                  login: dispatcher
+                  password: dispatcher-pass
+      responses:
+        '200':
+          description: Вхід виконано
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - access_token
+                - token_type
+                - expires_at
+                properties:
+                  access_token:
+                    type: string
+                  token_type:
+                    type: string
+                    examples:
+                    - Bearer
+                  expires_at:
+                    type: string
+                    format: date-time
+                  user:
+                    $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/auth/logout:
+    post:
+      tags:
+      - auth
+      operationId: logout
+      summary: Вихід — сесія знищується на сервері; з'єднання WebSocket сесії закриваються кодом 1008
+      responses:
+        '204':
+          description: Вихід виконано
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/me:
+    get:
+      tags:
+      - auth
+      operationId: getMe
+      summary: Поточний користувач і роль
+      responses:
+        '200':
+          description: Користувач
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+              example:
+                id: u-applicant-1
+                login: applicant1
+                name: Олена Коваль
+                role: user
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/requests:
+    get:
+      tags:
+      - requests
+      operationId: listRequests
+      summary: Мої заявки, від найновіших (порядок за парою created_at, id)
+      x-course: list
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Сторінка списку
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HelpRequest'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+                    description: Непрозорий курсор наступної сторінки; null — остання сторінка
+              example:
+                items:
+                - id: 3f6c0b4e-8d1a-4c7e-9a52-6b1f0e2d7a90
+                  district_id: center
+                  address: вул. Сумська, 10, кв. 5
+                  kind: medicine
+                  priority: 1
+                  kits: 2
+                  team_id: center-t001
+                  status: assigned
+                  channel: web
+                  version: 1
+                  created_at: '2026-11-19T13:57:52.830605+00:00'
+                  accept_deadline: '2026-11-19T14:07:52.830605+00:00'
+                next_cursor: eyJ0IjoiMjAyNi0xMS0xOVQxMzo1Nzo1Mi44MzA2MDUrMDA6MDAiLCJpZCI6IjNmNmMifQ
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    post:
+      tags:
+      - requests
+      operationId: createRequest
+      summary: Подати заявку й призначити вільну команду району (головна операція)
+      description: 'Перевірка наявності вільної команди, зміна ресурсу (команда й лічильник району) і запис
+
+        заявки виконуються в одній транзакції; 201 надсилається лише після фіксації.
+
+        Команда має підтвердити призначення до `accept_deadline` = `created_at` + 10 хв
+
+        (рівно на межі заявка переходить іншій команді).
+
+
+        Ідемпотентність (ЛР2): ключ, відбиток тіла, стан і відповідь зберігаються в тій самій
+
+        транзакції. Повтор із тим самим тілом — та сама відповідь (заголовок `Idempotent-Replayed: true`),
+
+        з іншим тілом — 422, ключ ще обробляється — 409 з `Retry-After`.
+
+        '
+      x-course: main
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HelpRequestCreate'
+            examples:
+              normal:
+                summary: Район, де вільних команд достатньо
+                value:
+                  district_id: center
+                  address: вул. Сумська, 10, кв. 5
+                  kind: medicine
+                  priority: 1
+                  kits: 2
+              scarce:
+                summary: Район із трьома командами — для досліду «10 заявок на 3 команди»
+                value:
+                  district_id: saltivka
+                  address: пр. Тракторобудівників, 1
+                  kind: escort
+                x-capacity: 3
+              missing:
+                summary: Такого району немає — 404
+                value:
+                  district_id: no-such-district
+                  address: вул. Невідома, 1
+                  kind: food
+      responses:
+        '201':
+          description: Заявку створено, команду призначено
+          headers:
+            Location:
+              schema:
+                type: string
+              example: /v1/requests/3f6c0b4e-8d1a-4c7e-9a52-6b1f0e2d7a90
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpRequest'
+              example:
+                id: 3f6c0b4e-8d1a-4c7e-9a52-6b1f0e2d7a90
+                district_id: center
+                address: вул. Сумська, 10, кв. 5
+                kind: medicine
+                priority: 1
+                kits: 2
+                team_id: center-t001
+                status: assigned
+                channel: web
+                version: 1
+                created_at: '2026-11-19T13:57:52.830605+00:00'
+                accept_deadline: '2026-11-19T14:07:52.830605+00:00'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/requests/{id}:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    get:
+      tags:
+      - requests
+      operationId: getRequest
+      summary: Одна заявка (чужа й відсутня — однаковий 404)
+      x-course: object
+      responses:
+        '200':
+          description: Заявка
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - requests
+      operationId: updateRequest
+      summary: Змінити адресу (If-Match). Поля власника, стану й версії — 422
+      x-course: update
+      parameters:
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                address:
+                  type: string
+                  minLength: 3
+                  maxLength: 300
+              description: Змінювати можна лише address; інші поля (власник, стан, версія) — 422
+            examples:
+              normal:
+                summary: Дозволена зміна
+                value:
+                  address: вул. Нова, 5
+              forbidden:
+                summary: Спроба змінити стан — 422
+                value:
+                  status: done
+      responses:
+        '200':
+          description: Змінено
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /v1/requests/{id}/cancel:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      tags:
+      - requests
+      operationId: cancelRequest
+      summary: Скасувати (new | assigned → cancelled); повтор повертає той самий стан і не звільняє команду вдруге
+      x-course: cancel
+      responses:
+        '200':
+          description: Стан після скасування
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/requests/{id}/dispatches:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      tags:
+      - requests
+      operationId: dispatchRequest
+      summary: Передати команді — довга операція через симулятор «зв'язок із командою»
+      description: 'Операція й подія `dispatch.requested` записуються однією транзакцією (outbox); обробник викликає
+
+        симулятор із ключем = id операції. Повтор із тим самим `Idempotency-Key` повертає ту саму операцію.
+
+        '
+      x-course: long-operation
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              normal:
+                value: {}
+      responses:
+        '202':
+          description: Операцію прийнято
+          headers:
+            Location:
+              schema:
+                type: string
+              description: /v1/operations/{op}
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/operations/{op}:
+    get:
+      tags:
+      - operations
+      operationId: getOperation
+      summary: Стан довгої операції — лише власнику (чужа й відсутня — 404)
+      parameters:
+      - name: op
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Стан операції; поки не завершена — з Retry-After
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+              example:
+                id: 9b2d5c1e-0f3a-4d7b-8e6c-1a2b3c4d5e6f
+                kind: dispatch
+                request_id: 3f6c0b4e-8d1a-4c7e-9a52-6b1f0e2d7a90
+                status: succeeded
+                version: 3
+                result:
+                  effect_id: tea-2c9756a678
+                created_at: '2026-11-30T10:00:00+00:00'
+                updated_at: '2026-11-30T10:00:03+00:00'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/requests/{id}/done:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      tags:
+      - staff
+      operationId: completeRequest
+      summary: Персонал — заявку виконано, команда звільняється
+      responses:
+        '200':
+          description: Заявка виконана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/teams/{id}/off:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      tags:
+      - staff
+      operationId: teamOff
+      summary: Персонал — зняти команду з чергування (іншим ролям 403)
+      x-course: staff-action
+      responses:
+        '200':
+          description: Команду знято
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  district_id:
+                    type: string
+                  status:
+                    type: string
+                    enum:
+                    - free
+                    - busy
+                    - 'off'
+                  version:
+                    type: integer
+              example:
+                id: center-t500
+                district_id: center
+                status: 'off'
+                version: 2
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/staff/queue:
+    get:
+      tags:
+      - staff
+      operationId: staffQueue
+      summary: Персонал — призначені заявки, ще не передані команді; з ЛР6 термінові першими
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Черга диспетчера
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HelpRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/me/notifications:
+    get:
+      tags:
+      - notifications
+      operationId: listNotifications
+      summary: Стрічка сповіщень після позиції (позиції зростають, без дублів)
+      parameters:
+      - name: after
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Сповіщення
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - next_after
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+                  next_after:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/me/notifications/head:
+    get:
+      tags:
+      - notifications
+      operationId: getNotificationsHead
+      summary: Межа стрічки — найбільша зафіксована позиція
+      responses:
+        '200':
+          description: Позиція
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - position
+                properties:
+                  position:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/ws-tickets:
+    post:
+      tags:
+      - notifications
+      operationId: createWsTicket
+      summary: Одноразовий квиток для WebSocket (30 с)
+      responses:
+        '201':
+          description: Квиток
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ticket
+                - expires_at
+                properties:
+                  ticket:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+                  expires_in:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/ws:
+    get:
+      tags:
+      - notifications
+      operationId: openNotificationChannel
+      summary: Канал сповіщень WebSocket через шлюз (gateway-a / gateway-b)
+      description: 'Квиток — у `?ticket=`; `Origin` — лише походження клієнта (інакше відмова до прийняття з''єднання,
+        403).
+
+        Кадр сервера: `{"position": 7, "kind": "team.on_way", "payload": {...}, "created_at": "..."}`.
+
+        Коди закриття: 1008 — вихід із сесії, 1012 — перезапуск шлюзу (клієнт підключається знову й дочитує стрічку).
+
+        '
+      security: []
+      parameters:
+      - name: ticket
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '101':
+          description: З'єднання встановлено (WebSocket)
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Непрозорий токен із POST /v1/auth/login
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Ключ ідемпотентності (немає — 400). Однаковий в усіх спробах того самого запиту
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+      example: 7d1f3a52-4c0e-4b8e-9f61-0a2b3c4d5e6f
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Непрозорий курсор із `next_cursor` попередньої сторінки; пошкоджений — 400
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Поточний ETag заявки (немає — 428, застарілий — 412)
+      schema:
+        type: string
+      example: '"v1"'
+  schemas:
+    Problem:
+      type: object
+      required:
+      - type
+      - title
+      - status
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+    HelpRequestCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - district_id
+      - address
+      - kind
+      properties:
+        district_id:
+          type: string
+          maxLength: 64
+        address:
+          type: string
+          minLength: 3
+          maxLength: 300
+        kind:
+          type: string
+          enum:
+          - medicine
+          - escort
+          - food
+          - other
+        priority:
+          type: integer
+          minimum: 1
+          maximum: 3
+          description: 'ЛР6: 1 — терміново, 3 — звичайний; немає (клієнт попередньої версії) — 2'
+        kits:
+          type: integer
+          minimum: 0
+          maximum: 20
+          default: 0
+          description: Кількість наборів допомоги (цілі); видається не більше, ніж є на складі команди
+    HelpRequest:
+      type: object
+      required:
+      - id
+      - district_id
+      - address
+      - kind
+      - kits
+      - status
+      - channel
+      - version
+      - created_at
+      properties:
+        id:
+          type: string
+        district_id:
+          type: string
+        address:
+          type: string
+        kind:
+          type: string
+          enum:
+          - medicine
+          - escort
+          - food
+          - other
+        priority:
+          type: integer
+          description: З ЛР6 (PRIORITY_ENABLED=on); у заявок до міграції — 2
+        kits:
+          type: integer
+        team_id:
+          type:
+          - string
+          - 'null'
+        status:
+          type: string
+          enum:
+          - new
+          - assigned
+          - on_way
+          - done
+          - cancelled
+        channel:
+          type: string
+          enum:
+          - web
+          - hotline
+        version:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        accept_deadline:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    Me:
+      type: object
+      required:
+      - id
+      - role
+      properties:
+        id:
+          type: string
+        login:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum:
+          - user
+          - staff
+    Operation:
+      type: object
+      required:
+      - id
+      - status
+      - version
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum:
+          - dispatch
+        request_id:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - running
+          - succeeded
+          - failed
+        version:
+          type: integer
+        result:
+          type:
+          - object
+          - 'null'
+          description: 'succeeded: {effect_id}; failed: {reason}'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Notification:
+      type: object
+      required:
+      - position
+      - kind
+      - payload
+      - created_at
+      properties:
+        position:
+          type: integer
+        kind:
+          type: string
+          enum:
+          - team.assigned
+          - team.on_way
+          - dispatch.failed
+          - request.done
+        payload:
+          type: object
+        created_at:
+          type: string
+          format: date-time
+  responses:
+    BadRequest:
+      description: Пошкоджений JSON або курсор, немає Idempotency-Key
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://example.edu/problems/malformed-json
+            title: Request body is not valid JSON
+            status: 400
+            instance: /v1/requests
+    Unauthorized:
+      description: Немає токена або сесія не існує / прострочена
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Не знайдено (або чужий об'єкт)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://example.edu/problems/district-not-found
+            title: District not found
+            status: 404
+            detail: Району no-such-district немає
+            instance: /v1/requests
+    Conflict:
+      description: Ресурсу не вистачає — у районі немає вільної команди; або запит із цим ключем ще обробляється
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://example.edu/problems/no-free-team
+            title: No free team
+            status: 409
+            detail: У районі немає вільної команди з потрібними наборами
+            instance: /v1/requests
+    Unprocessable:
+      description: Неправильні дані або той самий ключ ідемпотентності з іншим тілом
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://example.edu/problems/invalid-request
+            title: Invalid request data
+            status: 422
+            instance: /v1/requests
+            errors:
+            - field: body.kind
+              message: Input should be 'medicine', 'escort', 'food' or 'other'
+    Unavailable:
+      description: Тимчасово недоступно
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Недостатньо прав (роль) або заборонене походження
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://example.edu/problems/forbidden
+            title: Not allowed for this role
+            status: 403
+    PreconditionFailed:
+      description: Застаріла версія (If-Match не дорівнює поточному ETag)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PreconditionRequired:
+      description: Немає If-Match
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'

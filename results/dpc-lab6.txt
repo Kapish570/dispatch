@@ -1,0 +1,13 @@
+### DPC ЛР6 (локально: etcd 3.6, два координатори, LEASE_TTL_S=5, пауза — SIGSTOP/SIGCONT)
+== О6.1: власник coordinator-b; зупиняю його й вимірюю час до появи нового власника
+  новий власник: coordinator-a, перехід ролі: 4.6 с (від зупинки власника до появи ключа ролі нового власника)
+== О6.3: призупиняю власника coordinator-a на 9 с (TTL 5 с)
+{"owner":"coordinator-b","generation":8,"registered_generation":8,"registered_owner":"coordinator-b","fencing":true}
+  відхилені записи старого покоління: [('coordinator-a', 6, 'release', 'generation 6 is not the current registered 8'), ('coordinator-a', 2, 'assign', 'generation 2 is not the current registered None')]
+{"district":"coord","teams_with_several_tasks":[],"accepted_stale_writes":[],"ok":true}
+== Детермінований сценарій двох власників: з перевіркою покоління (район coord)
+  fencing=True: B (покоління 1796039502) призначив coord-t2 -> 200; A (старе покоління 1796039501) -> 409 generation 1796039501 is not the current registered 1796039502
+  команди з кількома завданнями: []; прийняті записи старого покоління: 0; ok=True
+== Той самий сценарій без перевірки покоління (окремий район coord-unfenced, dpc з FENCING=off)
+  fencing=False: B (покоління 1796039823) призначив coord-unfenced-t1 -> 200; A (старе покоління 1796039822) -> 200 
+  команди з кількома завданнями: [{'team_id': 'coord-unfenced-t1', 'active': 2}]; прийняті записи старого покоління: 1; ok=False

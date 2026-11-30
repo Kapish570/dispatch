@@ -1,0 +1,12 @@
+### Web ЛР4–ЛР5 без брокера (перевірка розробника; у compose — Kafka)
+dispatch: 202 /v1/operations/2f7837ae-5163-47b9-8220-bc7249d1b7c6 2 | повтор ключа — та сама операція: True
+опубліковано за темами й типами: {('domain-events', 'team.on_way'): 1, ('notifications', 'team.on_way'): 1, ('notifications', 'team.assigned'): 1, ('domain-events', 'request.created'): 1, ('team-status', 'team.accepted'): 1, ('domain-events', 'team.assigned'): 1, ('domain-events', 'dispatch.requested'): 1}
+операція: succeeded {'effect_id': 'tea-71c1d31a5b'}
+шлюз надіслав: [(13, 'team.on_way')]
+стрічка: [(11, 'team.on_way'), (12, 'team.assigned'), (13, 'team.on_way')]
+ефекти симулятора за ключем: {'2f7837ae-5163-47b9-8220-bc7249d1b7c6': {'effects': 1, 'ids': ['tea-71c1d31a5b'], 'result': 'accepted'}}
+### Web О4.4: керовані відмови без брокера
+1) publisher_before_send: код завершення 1, неопублікованих подій 5
+   після перезапуску опубліковано 5 подій, ті самі id: True
+2) after_external_before_commit: код завершення 1, стан операції running
+   після повтору: операція succeeded {'effect_id': 'tea-29566c77e0'}, ефектів за ключем 1, сповіщень операції 1

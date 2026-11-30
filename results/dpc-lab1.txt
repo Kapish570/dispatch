@@ -1,0 +1,12 @@
+### DPC ЛР1 (EXECUTION=local, RESOURCE_MODE=locked, QUEUE_CAPACITY=50, WORKERS=4; середовище — 2 vCPU)
+== О1.4: 10 одночасних дзвінків на 3 команди (test-race)
+scenarios={'passed': 10} requests=52 skipped_starts=0
+{"district":"test-race","teams_total":3,"busy":3,"active_assignments":3,"teams_with_several_requests":[],"invariant_ok":true}
+== О1.2: 3000 запитів від 20 паралельних клієнтів (~4 с), черга 50, 4 обробники; паралельно 400 GET /health (4 клієнти)
+400 requests, 4 parallel, 2.24 s, 178.9 req/s
+statuses: 200 x 400
+client latency, ms: p50 22, p95 29, p99 43, max 90
+3000 requests, 20 parallel, 3.65 s, 821.8 req/s
+statuses: 202 x 79, 429 x 2921
+client latency, ms: p50 23, p95 31, p99 38, max 76
+{'queue_length': 49, 'queue_capacity': 50, 'workers': 4, 'processing': 4, 'rejected': 6382, 'full_ms_p50': 3262.7, 'full_ms_p95': 7474.9, 'full_ms_p99': 7690.9}

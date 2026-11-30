@@ -1,0 +1,26 @@
+{
+  "seed": 30,
+  "reference": {
+    "name": "districts",
+    "rows": 20,
+    "key": "district",
+    "key_prefix": "district-",
+    "key_width": 2,
+    "hot_key": "saltivka",
+    "columns": {
+      "name": {"kind": "format", "template": "Район {district}"}
+    }
+  },
+  "facts": {
+    "name": "history",
+    "rows": 200000,
+    "columns": {
+      "request_id": {"kind": "seq", "prefix": "r", "width": 9},
+      "district": {"kind": "ref", "table": "districts", "hot_share": 0.4},
+      "kind": {"kind": "choice", "values": ["medicine", "escort", "food", "other"], "weights": [4, 2, 3, 1]},
+      "created": {"kind": "timestamp", "from": "2026-11-01T00:00:00+00:00", "seconds": 172800},
+      "minutes": {"kind": "custom", "function": "minutes"},
+      "done": {"kind": "custom", "function": "done"}
+    }
+  }
+}

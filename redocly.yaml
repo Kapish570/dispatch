@@ -1,4 +1,4 @@
-# Лінтер контрактів: npx @redocly/cli lint web/openapi.yaml dpc/openapi.yaml
+# Лінтер контрактів: npx @redocly/cli lint openapi/web.yaml openapi/dpc.yaml
 extends:
   - recommended
 rules:

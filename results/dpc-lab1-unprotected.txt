@@ -1,0 +1,3 @@
+### DPC О1.4 без синхронізації (RESOURCE_MODE=unprotected, окремий район test-unprotected)
+scenarios={'passed': 1, 'failed': 9} requests=57 skipped_starts=0
+{"district":"test-unprotected","teams_total":3,"busy":3,"active_assignments":4,"teams_with_several_requests":["test-unprotected-t2"],"invariant_ok":false}

@@ -1,108 +1,268 @@
-# Спільний запуск проєкту C30 «Диспетчерська допомоги» (Web + DPC), ЛР1–ЛР2.
+# C30 «Диспетчерська допомоги» — спільний проєкт Web + DPC, ЛР1–ЛР6. Запуск:
 #   cp .env.example .env && docker compose up -d --build
-# Одна база PostgreSQL для обох частин (розділ 6 картки DPC): міграції в ./migrations.
-# Сервіси пізніших ЛР (Kafka, шлюзи, Ray, Spark, etcd) підключаються з web/compose.yaml і
-# dpc/compose.yaml комплектів, коли до них дійде робота.
+# Один образ сервера (server/Dockerfile) запускає всі процеси Python: app-a/app-b, publisher, worker,
+# gateway-a/b, dpc, вузли Ray, координатори. Spark — окремий образ (spark/Dockerfile, з каркаса DPC).
+# Пам'ять для Docker — 10–12 ГБ; що можна зупинити, коли не потрібно, — README, «Запуск».
 
-x-web: &web
-  build: ./web/server
-  image: c30-web:${APP_TAG:-dev}
-  environment: &web-env
-    DATABASE_URL: postgresql://app:app@postgres:5432/app
-    CLIENT_ORIGIN: ${WEB_CLIENT_ORIGIN:-http://localhost:8081}
-    POOL_SIZE: ${POOL_SIZE:-10}
-    FAULTS: "on"
-  depends_on:
-    migrate:
-      condition: service_completed_successfully
+x-server: &server
+  build: ./server
+  image: dispatch-server:${APP_TAG:-dev}
   restart: unless-stopped
-  stop_grace_period: 30s
   volumes:
     - faults:/faults
+    - ./data:/data
+
+x-env: &env
+  DATABASE_URL: postgresql://app:app@postgres:5432/app
+  KAFKA_BOOTSTRAP: kafka:9092
+  FAULTS: "on"
+
+x-web-env: &web-env
+  <<: *env
+  CLIENT_ORIGIN: ${WEB_CLIENT_ORIGIN:-http://localhost:8081}
+  POOL_SIZE: ${POOL_SIZE:-10}
+  PRIORITY_ENABLED: ${PRIORITY_ENABLED:-on}
+  EXTERNAL_URL: http://external-sim:8000/dispatch
+
+x-dpc-env: &dpc-env
+  <<: *env
+  API_TOKEN: ${API_TOKEN:-dev-token}
+  QUEUE_CAPACITY: ${QUEUE_CAPACITY:-50}
+  WORKERS: ${WORKERS:-4}
+  RESOURCE_MODE: ${RESOURCE_MODE:-locked}
+  COMPUTE_PROCESSES: ${COMPUTE_PROCESSES:-4}
+  EXECUTION: ${EXECUTION:-ray}
+  IN_FLIGHT_LIMIT: ${IN_FLIGHT_LIMIT:-8}
+  RAY_ADDRESS: ray://ray-head:10001
+  RECEIVER_URL: http://dpc:8000/internal/effects
+  RUNNER_URL: http://spark-runner:8000
+  ETCD_URL: http://etcd:2379
+  FENCING: ${FENCING:-on}
+  PRIORITY_ENABLED: ${PRIORITY_ENABLED:-on}
+
+x-after-db: &after-db
+  migrate:
+    condition: service_completed_successfully
+
+x-after-broker: &after-broker
+  migrate:
+    condition: service_completed_successfully
+  kafka-init:
+    condition: service_completed_successfully
+
+x-spark: &spark
+  build:
+    context: .
+    dockerfile: spark/Dockerfile
+  image: dispatch-spark:${APP_TAG:-dev}
+  environment:
+    SPARK_CONF_DIR: /opt/spark-conf
+    DATABASE_URL: postgresql://app:app@postgres:5432/app
+    KAFKA_BOOTSTRAP: kafka:9092
+    STATUS_TOPIC: team-status
+    WATERMARK_MINUTES: ${WATERMARK_MINUTES:-10}
+  volumes:
+    - ./data:/data
+    - ./spark/jobs:/jobs:ro
+    - ./spark/spark-defaults.conf:/opt/spark-conf/spark-defaults.conf:ro
+  restart: unless-stopped
+
+x-spark-worker: &spark-worker
+  <<: *spark
+  command: ["spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077", "--cores", "2", "--memory", "2g"]
+  depends_on: [spark-master]
+
+x-coordinator: &coordinator
+  <<: *server
+  command: ["python", "-m", "dispatch.coordinator_main"]
+  depends_on: [etcd, dpc]
 
 services:
+  # ---------- спільне ----------
   postgres:
     image: postgres:17.11
-    environment:
-      POSTGRES_USER: app
-      POSTGRES_PASSWORD: app
-      POSTGRES_DB: app
-    command: ["postgres", "-c", "max_connections=${PG_MAX_CONNECTIONS:-100}"]
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app"]
-      interval: 2s
-      retries: 30
+    environment: {POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app}
+    command: ["postgres", "-c", "max_connections=${PG_MAX_CONNECTIONS:-200}"]
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U app"], interval: 2s, retries: 30}
 
   migrate:
     image: postgres:17.11
-    command: ["sh", "-c", "sh /migrate/migrate.sh $${MIGRATE_TO:+--to $$MIGRATE_TO}"]
+    command: ["sh", "-c", "sh /migrate.sh $${MIGRATE_TO:+--to $$MIGRATE_TO}"]
     environment:
       DATABASE_URL: postgresql://app:app@postgres:5432/app
       MIGRATIONS_DIR: /migrations
       MIGRATE_TO: ${MIGRATE_TO:-}
     volumes:
-      - ./web/configs/migrate:/migrate:ro
-      - ./migrations:/migrations:ro
-    depends_on:
-      postgres:
-        condition: service_healthy
+      - ./db/migrate.sh:/migrate.sh:ro
+      - ./db/migrations:/migrations:ro
+    depends_on: {postgres: {condition: service_healthy}}
+    restart: "no"
+
+  kafka:
+    image: apache/kafka:4.3.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:${KAFKA_HOST_PORT:-9094}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    ports: ["${KAFKA_HOST_PORT:-9094}:9094"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 3s
+      retries: 40
+    restart: unless-stopped
+
+  kafka-init:
+    image: apache/kafka:4.3.1
+    command: ["sh", "/scripts/kafka-topics.sh"]
+    environment:
+      BOOTSTRAP: kafka:9092
+      # team-status — одна партиція: контрольований порядок подій для дослідів ЛР5 DPC
+      TOPICS: domain-events:3 notifications:3 team-status:1
+    volumes: ["./deploy/kafka-topics.sh:/scripts/kafka-topics.sh:ro"]
+    depends_on: {kafka: {condition: service_healthy}}
     restart: "no"
 
   # ---------- частина Web ----------
   app-a:
-    <<: *web
-    environment:
-      <<: *web-env
-      INSTANCE: app-a
-    ports:
-      - "${APP_A_PORT:-8001}:8000"
+    <<: *server
+    environment: {<<: *web-env, INSTANCE: app-a}
+    ports: ["${APP_A_PORT:-8001}:8000"]
+    stop_grace_period: 30s
+    depends_on: *after-db
   app-b:
-    <<: *web
-    environment:
-      <<: *web-env
-      INSTANCE: app-b
-    ports:
-      - "${APP_B_PORT:-8002}:8000"
+    <<: *server
+    environment: {<<: *web-env, INSTANCE: app-b}
+    ports: ["${APP_B_PORT:-8002}:8000"]
+    stop_grace_period: 30s
+    depends_on: *after-db
+
+  publisher:
+    <<: *server
+    command: ["python", "-m", "dispatch.publisher_main"]
+    environment: {<<: *web-env, INSTANCE: publisher}
+    depends_on: *after-broker
+  worker:
+    <<: *server
+    command: ["python", "-m", "dispatch.worker_main"]
+    environment: {<<: *web-env, INSTANCE: worker, GROUP_ID: worker}
+    stop_grace_period: 30s
+    depends_on: *after-broker
+
+  gateway-a:
+    <<: *server
+    command: ["uvicorn", "dispatch.gateway_main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment: {<<: *web-env, INSTANCE: gateway-a, GROUP_ID: gateway-a}
+    ports: ["${GATEWAY_A_PORT:-8011}:8000"]
+    depends_on: *after-broker
+  gateway-b:
+    <<: *server
+    command: ["uvicorn", "dispatch.gateway_main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment: {<<: *web-env, INSTANCE: gateway-b, GROUP_ID: gateway-b}
+    ports: ["${GATEWAY_B_PORT:-8012}:8000"]
+    depends_on: *after-broker
+
   nginx:
     image: nginx:1.31.7
-    volumes:
-      - ./configs/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-    ports:
-      - "${NGINX_PORT:-8080}:80"
-    depends_on:
-      - app-a
-      - app-b
+    volumes: ["./deploy/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["${NGINX_PORT:-8080}:80"]
+    depends_on: [app-a, app-b, gateway-a, gateway-b]
+    restart: unless-stopped
+
+  # симулятор «зв'язок із командою» з каркаса Web (tools/external-sim, налаштування — змінні середовища)
+  external-sim:
+    build: ./tools/external-sim
+    environment:
+      SIM_NAME: team-link
+      SIM_ROUTE: /dispatch
+      SIM_DELAY_MS: ${SIM_DELAY_MS:-1000-5000}
+      SIM_ERROR_SHARE: ${SIM_ERROR_SHARE:-0.1}
+      SIM_REJECT_SHARE: ${SIM_REJECT_SHARE:-0.1}
+      SIM_REJECT_REASONS: "команда не відповідає на виклик|команда не може виїхати"
+      SIM_SEED: ${SIM_SEED:-}
+      SIM_STATE_FILE: /simdata/state.jsonl
+    volumes: [simdata:/simdata]
+    ports: ["${SIM_PORT:-8090}:8000"]
     restart: unless-stopped
 
   # ---------- частина DPC ----------
-  dpc-api:
-    build: ./dpc/api
-    image: c30-dpc-api:${APP_TAG:-dev}
-    environment:
-      INSTANCE: dpc-api
-      DATABASE_URL: postgresql://app:app@postgres:5432/app
-      API_TOKEN: ${API_TOKEN:-dev-token}
-      CLIENT_ORIGIN: ${DPC_CLIENT_ORIGIN:-http://localhost:8083}
-      QUEUE_CAPACITY: ${QUEUE_CAPACITY:-50}
-      WORKERS: ${WORKERS:-4}
-      RESOURCE_MODE: ${RESOURCE_MODE:-locked}
-      COMPUTE_PROCESSES: ${COMPUTE_PROCESSES:-4}
-      FAULTS: "on"
-    ports:
-      - "${API_PORT:-8000}:8000"
-    cpus: ${DPC_CPUS:-4}
+  dpc:
+    <<: *server
+    command: ["uvicorn", "dispatch.dpc_main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log",
+              "--timeout-graceful-shutdown", "110"]
+    environment: {<<: *dpc-env, INSTANCE: dpc}
+    ports: ["${API_PORT:-8000}:8000"]
     stop_grace_period: 120s
-    volumes:
-      - faults:/faults
     depends_on:
-      migrate:
-        condition: service_completed_successfully
-    restart: unless-stopped
+      migrate: {condition: service_completed_successfully}
+      ray-head: {condition: service_started}
+
+  ray-head:
+    <<: *server
+    command: ["ray", "start", "--head", "--port=6379", "--ray-client-server-port=10001", "--dashboard-host=0.0.0.0",
+              "--num-cpus=1", "--block"]
+    environment: {<<: *dpc-env, INSTANCE: ray-head}
+    ports: ["${RAY_DASHBOARD_PORT:-8265}:8265"]
+    shm_size: 1g
+  ray-worker:
+    <<: *server
+    command: ["ray", "start", "--address=ray-head:6379", "--num-cpus=2", "--block"]
+    environment: {<<: *dpc-env, INSTANCE: ray-worker}
+    shm_size: 1g
+    depends_on: [ray-head]
+    deploy: {replicas: 2}
+
+  spark-master:
+    <<: *spark
+    command: ["spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master"]
+    ports: ["${SPARK_MASTER_UI_PORT:-8280}:8080"]
+  spark-worker-1: *spark-worker
+  spark-worker-2: *spark-worker
+  # запускач задач Spark з каркаса DPC (spark/runner.py): api викликає POST /jobs
+  spark-runner:
+    <<: *spark
+    command: ["python", "/runner/runner.py"]
+    ports: ["${SPARK_JOB_UI_PORT:-4040}:4040"]
+    depends_on: [spark-master]
+  spark-history:
+    <<: *spark
+    command: ["sh", "-c", "mkdir -p /data/spark-events && exec spark-class org.apache.spark.deploy.history.HistoryServer"]
+    ports: ["${SPARK_HISTORY_PORT:-18080}:18080"]
+  stream:
+    <<: *spark
+    command: ["sh", "-c", "mkdir -p /data/spark-events && exec spark-submit --master spark://spark-master:7077
+              --conf spark.ui.port=4041 --conf spark.cores.max=2 --conf spark.executor.memory=1g
+              --conf spark.sql.shuffle.partitions=4 /jobs/stream.py"]
+    ports: ["${SPARK_STREAM_UI_PORT:-4041}:4041"]
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
+      migrate: {condition: service_completed_successfully}
+      spark-master: {condition: service_started}
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.7.2
+    command: ["etcd", "--name=etcd", "--listen-client-urls=http://0.0.0.0:2379",
+              "--advertise-client-urls=http://etcd:2379", "--data-dir=/etcd-data"]
+    ports: ["${ETCD_PORT:-2379}:2379"]
+  coordinator-a:
+    <<: *coordinator
+    environment: {INSTANCE: coordinator-a, ETCD_URL: "http://etcd:2379", API_URL: "http://dpc:8000",
+                  API_TOKEN: "${API_TOKEN:-dev-token}", LEASE_TTL_S: "${LEASE_TTL_S:-5}", COORD_DISTRICT: coord}
+  coordinator-b:
+    <<: *coordinator
+    environment: {INSTANCE: coordinator-b, ETCD_URL: "http://etcd:2379", API_URL: "http://dpc:8000",
+                  API_TOKEN: "${API_TOKEN:-dev-token}", LEASE_TTL_S: "${LEASE_TTL_S:-5}", COORD_DISTRICT: coord}
 
 volumes:
   pgdata:
   faults:
+  simdata:

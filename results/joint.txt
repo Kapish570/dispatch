@@ -1,0 +1,5 @@
+### Спільний сценарій: 6 одночасних звернень у район test-race (3 команди): парні — сайт (Web), непарні — гаряча лінія (DPC)
+scenarios={'passed': 6} requests=17 skipped_starts=0
+статуси: {'202': 3, '200': 11, '201': 3}
+web: 3
+{"district":"test-race","teams_total":3,"busy":3,"active_assignments":3,"teams_with_several_requests":[],"invariant_ok":true}

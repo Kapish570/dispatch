@@ -1,0 +1,25 @@
+[project]
+name = "dispatch"
+version = "0.1.0"
+description = "C30 Диспетчерська допомоги: сервери Web і DPC в одному пакеті"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.149.0",
+    "uvicorn[standard]>=0.54.0",
+    "psycopg[binary,pool]>=3.3.6",
+    "httpx>=0.28.1",
+    "aiokafka>=0.14.0",
+    "pyarrow>=26",
+    # один образ для api, вузлів Ray і координаторів: клієнт і кластер Ray мають однакові версії
+    "ray[default]==2.59.0",
+]
+
+[dependency-groups]
+dev = ["ruff>=0.17.1"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"

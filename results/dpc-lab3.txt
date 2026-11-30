@@ -1,0 +1,27 @@
+### DPC ЛР3 (EXECUTION=ray, IN_FLIGHT_LIMIT=8; локальний кластер Ray: 1 вузол, 2 CPU)
+== О3.4: прапорець відмови; 5 дзвінків на 3 команди
+scenarios={'passed': 5} requests=30 skipped_starts=0
+request_id|decision|team_id|attempts
+hl-0d6f90f5-182e-45f3-b429-f6f783a1d9d9|rejected||1
+hl-2dbccb09-5649-4b25-95b3-662d1aaa2ac3|assigned|test-race-t1|2
+hl-36008aff-ff04-4720-a02c-e1608c613bb1|assigned|test-race-t2|1
+hl-39df4752-7ed5-43c1-b3b9-ca541fa381b2|rejected||1
+hl-8fe9d765-2199-47fb-97d8-2ddec3782f4f|assigned|test-race-t3|1
+(5 rows)
+team_id|count
+test-race-t1|1
+test-race-t2|1
+test-race-t3|1
+(3 rows)
+{"district":"test-race","teams_total":3,"busy":3,"active_assignments":3,"teams_with_several_requests":[],"invariant_ok":true}
+== О3.2: 200 дзвінків, 50 паралельних клієнтів; найбільше in_flight за час навантаження
+  in_flight=8 queue_length=15
+  in_flight=8 queue_length=15
+  in_flight=8 queue_length=14
+  in_flight=8 queue_length=13
+  in_flight=8 queue_length=12
+200 requests, 50 parallel, 0.33 s, 603.3 req/s
+statuses: 202 x 58, 429 x 142
+client latency, ms: p50 62, p95 103, p99 111, max 111
+{"time": "2026-11-30T11:40:19.049+00:00", "instance": "local", "event": "fault.hit", "place": "after_effect_before_ack"}
+{"time": "2026-11-30T11:41:00.037+00:00", "instance": "dpc", "event": "effect.repeated", "request": "hl-2dbccb09-5649-4b25-95b3-662d1aaa2ac3", "attempts": 2, "decision": "assigned"}

@@ -1,0 +1,26 @@
+### DPC ЛР2 (середовище прогону — 2 vCPU; COMPUTE_PROCESSES=4)
+== О2.2: похибка для n і 2n (відношення ≈ 4 для 2-го порядку, ≈ 16 для Сімпсона)
+RESULT workers=2 mode=local method=midpoint n=100 start=forkserver wall_s=0.0285 pool_start_s=0.024 compute_s=0.0006 abs_error=2.532e-02 processes=2 cores=2
+RESULT workers=2 mode=local method=midpoint n=200 start=forkserver wall_s=0.0235 pool_start_s=0.0212 compute_s=0.0006 abs_error=6.329e-03 processes=2 cores=2
+RESULT workers=2 mode=local method=trapezoid n=100 start=forkserver wall_s=0.0305 pool_start_s=0.0215 compute_s=0.0004 abs_error=5.063e-02 processes=2 cores=2
+RESULT workers=2 mode=local method=trapezoid n=200 start=forkserver wall_s=0.0283 pool_start_s=0.025 compute_s=0.0008 abs_error=1.266e-02 processes=2 cores=2
+RESULT workers=2 mode=local method=simpson n=100 start=forkserver wall_s=0.0259 pool_start_s=0.0168 compute_s=0.0005 abs_error=9.658e-07 processes=2 cores=2
+RESULT workers=2 mode=local method=simpson n=200 start=forkserver wall_s=0.0286 pool_start_s=0.0235 compute_s=0.0005 abs_error=6.036e-08 processes=2 cores=2
+== О2.4: режими спільної суми, n = 2 000 000, 4 частини
+RESULT workers=4 mode=none method=midpoint n=2000000 start=forkserver wall_s=0.3838 pool_start_s=0.0411 compute_s=0.3363 abs_error=1.161e+02 processes=4 cores=2
+RESULT workers=4 mode=lock method=midpoint n=2000000 start=forkserver wall_s=4.2761 pool_start_s=0.0294 compute_s=4.2425 abs_error=7.253e-11 processes=4 cores=2
+RESULT workers=4 mode=local method=midpoint n=2000000 start=forkserver wall_s=0.2337 pool_start_s=0.0333 compute_s=0.1965 abs_error=6.679e-11 processes=4 cores=2
+== О2.3: прискорення, n = 20 000 000, по 3 виміри
+| p | T_p, s (median) | spread, s | runs | S_p | E_p |
+|---|---|---|---|---|---|
+| 1 | 3.443 | 0.690 | 3 | 1.00 | 1.00 |
+| 2 | 1.733 | 0.907 | 3 | 1.99 | 0.99 |
+| 4 | 2.046 | 0.485 | 3 | 1.68 | 0.42 |
+== О2.3: профіль частин для p = 4 (процесорний і повний час кожної частини)
+RESULT workers=4 mode=local method=midpoint n=20000000 start=forkserver wall_s=1.8468 pool_start_s=0.0299 compute_s=1.8135 abs_error=6.196e-12 processes=4 cores=2
+PROFILE part0: cpu=0.8622s wall=1.8039s part1: cpu=0.8842s wall=1.7833s part2: cpu=0.8515s wall=1.7896s part3: cpu=0.8687s wall=1.8008s
+== О2.3: гіпотеза — прискорення обмежене кількістю ядер (cpu ≈ wall/2 при 4 процесах на 2 ядрах);
+   зміна одного параметра: розмір пулу processes=2 при тих самих 4 частинах і тій самій точності
+RESULT workers=4 mode=local method=midpoint n=20000000 start=forkserver wall_s=2.2642 pool_start_s=0.0179 compute_s=2.2442 abs_error=6.196e-12 processes=2 cores=2
+RESULT workers=4 mode=local method=midpoint n=20000000 start=forkserver wall_s=1.9624 pool_start_s=0.0184 compute_s=1.9415 abs_error=6.196e-12 processes=2 cores=2
+RESULT workers=4 mode=local method=midpoint n=20000000 start=forkserver wall_s=2.3949 pool_start_s=0.0237 compute_s=2.3685 abs_error=6.196e-12 processes=2 cores=2

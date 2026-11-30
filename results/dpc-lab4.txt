@@ -1,0 +1,63 @@
+### DPC ЛР4 (Spark local[2] у середовищі прогону; набір: 200 000 рядків, 20 районів, seed 30, гарячий ключ saltivka)
+розмір історії: 3.8M	data/history
+== О4.2–О4.3: звіт за замовчуванням (з'єднання з розсиланням довідника, AQE)
+{"run":"20261130-114122-5d0ad5","state":"running"}
+  стан: done run: 20261130-114122-5d0ad5 рядків: 20
+  порівняння з еталоном: {'equal': True, 'differences': [], 'avg_tolerance': 1e-09}
+      1 BroadcastHashJoin
+      1 Exchange hashpartitioning(district#1, name#7, 200)
+      1 HashAggregate(keys=[district#1, name#7], functions=[partial_count
+== О4.4 a) з'єднання з перетасуванням, без AQE — очікується перекіс: гарячий ключ (40 %) в одній частині
+{"run":"20261130-114139-982c32","state":"running"}
+  стан: done run: 20261130-114139-982c32 рядків: 20
+  порівняння з еталоном: {'equal': True, 'differences': [], 'avg_tolerance': 1e-09}
+      1 Exchange hashpartitioning(district#1, 8)
+      1 Exchange hashpartitioning(district#6, 8)
+      1 HashAggregate(keys=[district#1, name#7], functions=[partial_count
+      1 SortMergeJoin
+== О4.4 b) те саме + AQE (поділ перекошених частин з'єднання)
+{"run":"20261130-114158-5f9f96","state":"running"}
+  стан: done run: 20261130-114158-5f9f96 рядків: 20
+  порівняння з еталоном: {'equal': True, 'differences': [], 'avg_tolerance': 1e-09}
+      1 Exchange hashpartitioning(district#1, 8)
+      1 Exchange hashpartitioning(district#6, 8)
+      1 HashAggregate(keys=[district#1, name#7], functions=[partial_count
+      1 SortMergeJoin
+== О4.4 c) те саме без AQE, соління гарячого ключа (8 солей, рядок довідника дублюється)
+{"run":"20261130-114214-41d069","state":"running"}
+  стан: done run: 20261130-114214-41d069 рядків: 20
+  порівняння з еталоном: {'equal': True, 'differences': [], 'avg_tolerance': 1e-09}
+      1 Exchange hashpartitioning(district#1, name#7, 8)
+      1 HashAggregate(keys=[district#1, name#7], functions=[partial_count
+      1 SortMergeJoin
+
+### О4.4: метрики задач стадій (tools/spark_stages.py, сервер історії Spark)
+== варіант a
+stage  attempt  tasks   max ms   med ms  max/med    max rec    med rec  name
+    0        0      1      469      469      1.0          0          0  parquet 
+    1        0      1       63       63      1.0          0          0  parquet 
+    2        0      1      628      628      1.0         20         20  parquet 
+    3        0      1      836      836      1.0     200000     200000  parquet 
+    4        0      8     1024      118      8.7      86030      12696  parquet 
+    7        0      8      265      112      2.4      86030      12696  parquet 
+    8        0      8      258      166      1.5          3          2  parquet 
+== варіант b
+stage  attempt  tasks   max ms   med ms  max/med    max rec    med rec  name
+    0        0      1      394      394      1.0          0          0  parquet 
+    1        0      1       32       32      1.0          0          0  parquet 
+    2        0      1      473      473      1.0         20         20  $anonfun
+    3        0      1      710      710      1.0     200000     200000  $anonfun
+    6        0      1     1049     1049      1.0     200020     200020  $anonfun
+    9        0      1      270      270      1.0     200020     200020  $anonfun
+   13        0      1      280      280      1.0         20         20  $anonfun
+== варіант c
+stage  attempt  tasks   max ms   med ms  max/med    max rec    med rec  name
+    0        0      1      384      384      1.0          0          0  parquet 
+    1        0      1       32       32      1.0          0          0  parquet 
+    2        0      2       95       92      1.0          4          4  $anonfun
+    3        0      1     1017     1017      1.0     200000     200000  parquet 
+    4        0      1      590      590      1.0         20         20  parquet 
+    5        0      8      737      256      2.9      44168      24410  parquet 
+    6        0      8       99       44      2.2         31         11  parquet 
+   10        0      8       69       48      1.5         31         11  parquet 
+   11        0      8      322      131      2.5          3          2  parquet 

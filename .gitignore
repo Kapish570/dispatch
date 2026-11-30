@@ -1,5 +1,10 @@
 .env
+runs/
+# дані, згенеровані командами з README (історія Spark, звіти, контрольні точки, журнали подій Spark)
+data/*
+!data/.gitkeep
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/
 node_modules/
+.ruff_cache/

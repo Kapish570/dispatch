@@ -1,67 +1,117 @@
-# Налаштування засобу check для спільного проєкту C30 (Web + DPC).
+# Налаштування засобу check для спільного проєкту C30 (Web + DPC), формат joint/checks-template.yaml.
+# Ядро обох курсів перевіряється завжди; тут — вибрані пункти поза ядром і те, чого не каже контракт.
 web:
-  openapi: web/openapi.yaml
+  openapi: openapi/web.yaml
   base: http://localhost:8080
   items:
     - О1.5   # список із курсором
     - О1.6   # система, /health, журнал JSON
-    - О2.3   # повтор після втраченої відповіді
+    - О2.3   # повтор після втраченої відповіді (after_commit_before_response)
     - О2.4   # повторні спроби в клієнті
-  role_names:
-    user: user
-    staff: staff
+    - О3.3   # CORS для CLIENT_ORIGIN без *, токен у заголовку (не cookie)
+    - О3.4   # вхід і доступ у клієнті
+    - О4.4   # відновлення після publisher_before_send і after_external_before_commit
+    - О4.5   # клієнт асинхронної операції
+    - О5.3   # стрічка сповіщень і відновлення
+    - О5.4   # клієнт сповіщень
+    - О6.2   # сумісність версій (scenarios/compat/client-v1.json)
+    - О6.4   # поступове оновлення під навантаженням
+    - Д1.1   # правило часу — чиста функція
+    - Д2.4   # умовна зміна з If-Match
+    - Д2.5   # повторне скасування
+  role_names: {user: user, staff: staff}
   instances:
     app-a: "http://localhost:8001"
     app-b: "http://localhost:8002"
+  gateways:
+    - "ws://localhost:8011"
+    - "ws://localhost:8012"
   services:
     nginx: nginx
     app-a: app-a
     app-b: app-b
     postgres: postgres
-  log_fields:
-    time: time
-    instance: instance
-    route: route
-    status: status
-    duration: duration_ms
+    publisher: publisher
+    worker: worker
+    gateway-a: gateway-a
+    gateway-b: gateway-b
+  log_fields: {time: time, instance: instance, route: route, status: status, duration: duration_ms}
+  simulator_down: "/admin/unavailable?seconds={seconds}"
+
 dpc:
-  openapi: dpc/openapi.yaml
+  openapi: openapi/dpc.yaml
   base: http://localhost:8000
   items:
     - О1.5   # час виконання й метрики
+    - Д1.4   # завершення роботи з повною чергою
     - О2.2   # дослідження точності
+    - О3.2   # обмеження незавершених задач (IN_FLIGHT_LIMIT)
+    - О4.1   # дані для дослідження продуктивності
+    - О4.4   # план виконання й перекіс
+    - О5.1   # дублікати подій
+    - О5.3   # вплив допустимого запізнення
+    - О6.3   # старий власник після паузи
   services:
-    api: dpc-api
+    api: dpc
+    spark-worker-1: spark-worker-1
+    stream: stream
+    coordinator-a: coordinator-a
+    coordinator-b: coordinator-b
+  load_s: 10
   resource:
     path: /v1/district-teams/center
     ok_field: invariant_ok
-  metrics:
-    - queue_length
-    - processing
-    - rejected
+  metrics: [queue_length, in_flight, processing, rejected]
   compute:
     tolerance: 1.0e-6
     bench_n: 20000000
-    modes:
-      param: mode
-      values: [none, lock, local]
+    modes: {param: mode, values: [none, lock, local]}
+  reports:
+    wait_field: state
+    field: rows
+    keys: [district]
+    tolerance: 1.0e-9
+  panel:
+    field: items
+    keys: [district, boundary]
+    ignore_fields: [events]
+  coordinators:
+    coordinator-a: coordinator-a
+    coordinator-b: coordinator-b
+  lease_ttl_s: 5
+  history:
+    check: /v1/history/check
+    ok_field: ok
 
+# Спільний сценарій: заявка сайту (Web) і дзвінок гарячої лінії (DPC) в одному районі; результат
+# гарячої лінії — заявка в тій самій базі, команда — з того самого ресурсу.
 scenario:
+  - name: web-create
+    part: web
+    user: applicant1
+    method: POST
+    path: /v1/requests
+    body: {district_id: center, address: "вул. Сумська, 1", kind: medicine}
+    idempotent: true
+    status: 201
+    save: request
   - name: dpc-hotline-call
     part: dpc
     method: POST
     path: /v1/assignment-requests
-    body:
-      request_id: "hl-{uuid}"
-      district: center
-      kind: medicine
+    body: {request_id: "hl-{uuid}", district: center, kind: medicine}
     status: 202
-    save: request
+    save: call
   - name: dpc-state
     part: dpc
     method: GET
-    path: "/v1/assignment-requests/{request}"
+    path: "/v1/assignment-requests/{call}"
     status: 200
-    expect:
-      state: done
-    wait: 30
+    expect: {state: done}
+    wait: 60
+  - name: dpc-resource
+    part: dpc
+    method: GET
+    path: /v1/district-teams/center
+    status: 200
+    expect: {invariant_ok: true}

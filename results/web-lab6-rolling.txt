@@ -1,0 +1,10 @@
+### Web О6.3–О6.4: навантаження 40 с (15 сценаріїв/с, 10 паралельних), app-a і app-b по черзі отримують SIGTERM і перезапускаються
+scenarios={'passed': 597} requests=1791 skipped_starts=0
+11:34:39.858 SIGTERM app-a (pid 19053)
+11:34:43.032 app-a stopped
+11:34:44.551 new app-a ready
+11:34:49.572 SIGTERM app-b (pid 20177)
+11:34:52.746 app-b stopped
+11:34:54.284 new app-b ready
+operations=1791 attempts=1791 repeated=0 technical_errors=0 share=0.0000% domain_refusals_409=0
+статуси: {'201': 597, '200': 1194} p95, с: 0.0143

@@ -1,0 +1,945 @@
+# Контракт частини DPC теми C30 «Диспетчерська допомоги» (OpenAPI 3.1), ЛР1–ЛР6.
+# x-course для засобу check: receiver, request-state, resource-state.
+# "{uuid}" у прикладі стає новим ідентифікатором у кожному запиті.
+openapi: 3.1.0
+info:
+  title: Диспетчерська допомоги — DPC (гаряча лінія)
+  version: 2.0.0
+  description: 'Сервіс `api` приймає дзвінки гарячої лінії в обмежену чергу; пул обробників виконує
+
+    повільний виклик «зв''язок із командою» (200–900 мс) і призначає вільну команду району.
+
+    Ресурс — команди району (district_teams), інваріант — команда виконує одну заявку.
+
+    Маршрути `/v1` потребують `Authorization: Bearer <API_TOKEN>`.
+
+    Помилки — Problem Details (RFC 9457, `application/problem+json`).
+
+    '
+servers:
+- url: http://localhost:8000
+security:
+- apiToken: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Перевірка працездатності процесу; швидка відповідь навіть під навантаженням
+      security: []
+      responses:
+        '200':
+          description: Процес відповідає
+  /ready:
+    get:
+      operationId: getReady
+      summary: Готовність; після SIGTERM — 503 (нові запити не приймаються, прийняті доробляються)
+      security: []
+      responses:
+        '200':
+          description: Готовий
+        '503':
+          description: Завершує роботу
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Метрики черги й часу виконання
+      description: '`latency_ms` — час HTTP-відповіді маршрутів /v1 (останні 2000 запитів).
+
+        `full_ms_p50/p95/p99` — повний час оброблення запиту області: від надходження
+
+        до завершення оброблення (останні 2000 завершених запитів). Це різні інтервали.
+
+        '
+      security: []
+      responses:
+        '200':
+          description: Метрики
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  latency_ms:
+                    type: object
+                  in_flight:
+                    type: integer
+                  queue_length:
+                    type: integer
+                  queue_capacity:
+                    type: integer
+                  workers:
+                    type: integer
+                  processing:
+                    type: integer
+                    description: Запитів в обробленні
+                  rejected:
+                    type: integer
+                    description: Відхилено через повну чергу (429)
+                  rejected_by_rule:
+                    type: integer
+                    description: Відхилено за предметним правилом (немає вільної команди)
+                  full_ms_p50:
+                    type:
+                    - number
+                    - 'null'
+                  full_ms_p95:
+                    type:
+                    - number
+                    - 'null'
+                  full_ms_p99:
+                    type:
+                    - number
+                    - 'null'
+                  responses:
+                    type: object
+                    additionalProperties:
+                      type: integer
+  /v1/assignment-requests:
+    post:
+      operationId: createAssignmentRequest
+      summary: Прийняти дзвінок гарячої лінії в обмежену чергу (202 до завершення оброблення)
+      x-course: receiver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignmentCreate'
+            examples:
+              normal:
+                value:
+                  request_id: hl-{uuid}
+                  district: center
+                  kind: medicine
+      responses:
+        '202':
+          description: Прийнято в чергу
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestState'
+              example:
+                id: hl-001
+                state: queued
+                reason: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/assignment-requests/{id}:
+    get:
+      operationId: getAssignmentRequest
+      summary: Стан запиту (queued → processing → done | rejected | failed) і час виконання
+      x-course: request-state
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Стан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestState'
+              example:
+                id: hl-001
+                state: done
+                reason: null
+                team_id: center-t007
+                district: center
+                timings_ms:
+                  queue_wait: 3.8
+                  processing: 740.2
+                  delivery_wait: 473.1
+                  total: 1217.1
+                timings_ordered: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/district-teams/{id}:
+    get:
+      operationId: getDistrictTeams
+      summary: Стан ресурсу — команди району; інваріант «команда виконує одну заявку»
+      x-course: resource-state
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        example: center
+      responses:
+        '200':
+          description: Стан ресурсу
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DistrictTeams'
+              example:
+                district: test-race
+                teams_total: 3
+                busy: 3
+                active_assignments: 3
+                teams_with_several_requests: []
+                invariant_ok: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/compute:
+    post:
+      operationId: startCompute
+      summary: Паралельне інтегрування λ(t) = A·t·e^(−t/τ) (ЛР2)
+      description: 'Кількість заявок за перші T годин після події. Еталон — через первісну
+
+        F(t) = −A·τ·(t + τ)·e^(−t/τ), A = 40, τ = 3. За замовчуванням синхронно (200 з результатом);
+
+        `"async": true` — 202 і Location. `mode`: local (локальні суми), lock (спільна сума під
+
+        блокуванням), none (спільна сума без синхронізації — дослід О2.4).
+
+        '
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComputeRequest'
+            examples:
+              normal:
+                value:
+                  a: 0
+                  b: 12
+                  n: 10000000
+                  workers: 4
+                  method: midpoint
+              shared_none:
+                value:
+                  n: 400000
+                  workers: 4
+                  mode: none
+      responses:
+        '200':
+          description: Розрахунок виконано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputeJob'
+        '202':
+          description: Асинхронний розрахунок прийнято
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputeJob'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /v1/compute/{id}:
+    get:
+      operationId: getCompute
+      summary: Стан і результат розрахунку
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Стан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputeJob'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/reports/main/refresh:
+    post:
+      operationId: refreshReport
+      summary: Запустити звіт Spark через spark-runner (ЛР4)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                partitions:
+                  type: integer
+                  minimum: 0
+                  maximum: 512
+                  description: spark.sql.shuffle.partitions; 0 — типове
+                aqe:
+                  type: boolean
+                  default: true
+                  description: адаптивне виконання з поділом перекошених частин з'єднання
+                salt:
+                  type: integer
+                  minimum: 0
+                  maximum: 64
+                  default: 0
+                  description: соління гарячого ключа
+                broadcast:
+                  type: boolean
+                  default: true
+                  description: false — з'єднання з перетасуванням (дослід перекосу)
+            examples:
+              normal:
+                value: {}
+      responses:
+        '202':
+          description: Звіт запущено
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  run:
+                    type: string
+                  state:
+                    type: string
+                    enum:
+                    - running
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/reports/main:
+    get:
+      operationId: getReport
+      summary: Стан останнього запуску й опублікований звіт (заявки й час виконання за районами)
+      responses:
+        '200':
+          description: Звіт
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state:
+                    type: string
+                    enum:
+                    - running
+                    - done
+                    - failed
+                  run:
+                    type: string
+                  published_run:
+                    type:
+                    - string
+                    - 'null'
+                  rows:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ReportRow'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/reports/main/reference:
+    get:
+      operationId: getReportReference
+      summary: Незалежний еталон без Spark і порівняння з опублікованим звітом за ключами
+      responses:
+        '200':
+          description: Еталон
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rows:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ReportRow'
+                  comparison_with_published:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      equal:
+                        type: boolean
+                      differences:
+                        type: array
+                        items:
+                          type: object
+                      avg_tolerance:
+                        type: number
+  /v1/panel:
+    get:
+      operationId: getPanel
+      summary: Заявки в роботі за районом на кінець кожного 15-хвилинного інтервалу (лише фіналізовані межі)
+      parameters:
+      - name: district
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Межі
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PanelRow'
+  /v1/panel/batch:
+    get:
+      operationId: getPanelBatch
+      summary: Ті самі межі пакетним розрахунком із файлу подій і порівняння з потоком
+      parameters:
+      - name: source
+        in: query
+        required: false
+        schema:
+          type: string
+          default: control.jsonl
+        description: файл JSONL у /data/events
+      - name: district
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Межі
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PanelRow'
+                  comparison_with_stream:
+                    type: object
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/coordinator:
+    get:
+      operationId: getCoordinator
+      summary: Власник ролі «диспетчер команд» і покоління (create_revision ключа в etcd) та зареєстроване на ресурсі
+      responses:
+        '200':
+          description: Власник
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  owner:
+                    type:
+                    - string
+                    - 'null'
+                  generation:
+                    type:
+                    - integer
+                    - 'null'
+                  registered_generation:
+                    type:
+                    - integer
+                    - 'null'
+                  registered_owner:
+                    type:
+                    - string
+                    - 'null'
+                  fencing:
+                    type: boolean
+  /v1/coordinator/generations:
+    post:
+      operationId: registerGeneration
+      summary: Новий власник реєструє покоління на ресурсі (не новіше за зареєстроване — 409)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - owner
+              - generation
+              properties:
+                owner:
+                  type: string
+                generation:
+                  type: integer
+                  minimum: 1
+            examples:
+              normal:
+                value:
+                  owner: coordinator-a
+                  generation: 7
+      responses:
+        '201':
+          description: Зареєстровано
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/dispatcher/view:
+    get:
+      operationId: dispatcherView
+      summary: Вільні команди й найстаріше активне завдання району для власника ролі
+      parameters:
+      - name: district
+        in: query
+        required: false
+        schema:
+          type: string
+          default: coord
+      responses:
+        '200':
+          description: Стан району
+          content:
+            application/json:
+              schema:
+                type: object
+  /v1/dispatcher/writes:
+    post:
+      operationId: dispatcherWrite
+      summary: Захищений запис — призначити / звільнити команду; приймається лише з поточним зареєстрованим поколінням
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - owner
+              - action
+              - district
+              - task_id
+              properties:
+                owner:
+                  type: string
+                generation:
+                  type:
+                  - integer
+                  - 'null'
+                action:
+                  type: string
+                  enum:
+                  - assign
+                  - release
+                district:
+                  type: string
+                task_id:
+                  type: string
+                team_id:
+                  type:
+                  - string
+                  - 'null'
+            examples:
+              normal:
+                value:
+                  owner: coordinator-a
+                  generation: 7
+                  action: assign
+                  district: coord
+                  task_id: task-1
+                  team_id: coord-t1
+      responses:
+        '200':
+          description: Прийнято
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/history:
+    get:
+      operationId: getHistory
+      summary: Історія операцій ресурсу й перевірка інваріанта та відсутності прийнятих записів старого покоління
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 200
+      - name: district
+        in: query
+        required: false
+        schema:
+          type: string
+          default: coord
+      responses:
+        '200':
+          description: Історія
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                  check:
+                    type: object
+                    properties:
+                      teams_with_several_tasks:
+                        type: array
+                        items:
+                          type: object
+                      accepted_stale_writes:
+                        type: array
+                        items:
+                          type: object
+                      ok:
+                        type: boolean
+  /v1/history/check:
+    get:
+      operationId: checkHistory
+      summary: 'Перевірка історії: інваріант і відсутність прийнятих записів старого покоління'
+      parameters:
+      - name: district
+        in: query
+        required: false
+        schema:
+          type: string
+          default: coord
+      responses:
+        '200':
+          description: Результат
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                properties:
+                  ok:
+                    type: boolean
+                  teams_with_several_tasks:
+                    type: array
+                    items:
+                      type: object
+                  accepted_stale_writes:
+                    type: array
+                    items:
+                      type: object
+components:
+  securitySchemes:
+    apiToken:
+      type: http
+      scheme: bearer
+  schemas:
+    Problem:
+      type: object
+      required:
+      - type
+      - title
+      - status
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+    AssignmentCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - request_id
+      - district
+      - kind
+      properties:
+        request_id:
+          type: string
+          maxLength: 64
+          description: Спільний ідентифікатор заявки (розділ 6 картки)
+        district:
+          type: string
+        kind:
+          type: string
+          enum:
+          - medicine
+          - escort
+          - food
+          - other
+        address:
+          type: string
+          minLength: 3
+          maxLength: 300
+        priority:
+          type: integer
+          minimum: 1
+          maximum: 3
+          default: 2
+          description: 'ЛР6: 1 — терміново (обслуговується першим)'
+    RequestState:
+      type: object
+      required:
+      - id
+      - state
+      properties:
+        id:
+          type: string
+        state:
+          type: string
+          enum:
+          - queued
+          - processing
+          - done
+          - rejected
+          - failed
+        reason:
+          type:
+          - string
+          - 'null'
+          description: rejected — предметне правило (немає вільної команди), failed — помилка оброблення
+        team_id:
+          type:
+          - string
+          - 'null'
+        district:
+          type: string
+        timings_ms:
+          type:
+          - object
+          - 'null'
+          description: Інтервали монотонного годинника (мс)
+          properties:
+            queue_wait:
+              type:
+              - number
+              - 'null'
+            processing:
+              type:
+              - number
+              - 'null'
+            delivery_wait:
+              type:
+              - number
+              - 'null'
+            total:
+              type:
+              - number
+              - 'null'
+        timings_ordered:
+          type:
+          - boolean
+          - 'null'
+    DistrictTeams:
+      type: object
+      required:
+      - district
+      - teams_total
+      - busy
+      - active_assignments
+      - invariant_ok
+      properties:
+        district:
+          type: string
+        teams_total:
+          type: integer
+        busy:
+          type: integer
+        active_assignments:
+          type: integer
+        teams_with_several_requests:
+          type: array
+          items:
+            type: string
+        invariant_ok:
+          type: boolean
+    ComputeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        a:
+          type: number
+          default: 0
+        b:
+          type: number
+          default: 12
+        n:
+          type: integer
+          minimum: 1
+          default: 10000000
+          description: Кількість частин поділу проміжку
+        workers:
+          type: integer
+          enum:
+          - 1
+          - 2
+          - 4
+          default: 4
+          description: Кількість частин розрахунку (і процесів, якщо processes не задано)
+        processes:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: Розмір пулу процесів (дослід гіпотези О2.3)
+        method:
+          type: string
+          enum:
+          - midpoint
+          - trapezoid
+          - simpson
+          default: midpoint
+        order:
+          type: string
+          enum:
+          - sequential
+          - kahan
+          default: sequential
+          description: Порядок сумування — звичайне або компенсоване
+        mode:
+          type: string
+          enum:
+          - local
+          - lock
+          - none
+          default: local
+        async:
+          type: boolean
+          default: false
+    ComputeJob:
+      type: object
+      required:
+      - id
+      - state
+      properties:
+        id:
+          type: string
+        state:
+          type: string
+          enum:
+          - queued
+          - running
+          - done
+          - failed
+        active_parts:
+          type: integer
+        result:
+          type:
+          - object
+          - 'null'
+          properties:
+            value:
+              type: number
+            reference:
+              type: number
+            error:
+              type: number
+            within_tolerance:
+              type: boolean
+            workers:
+              type: integer
+            processes:
+              type: integer
+            wall_s:
+              type: number
+            pool_start_s:
+              type: number
+            compute_s:
+              type: number
+            cores_available:
+              type: integer
+    ReportRow:
+      type: object
+      required:
+      - district
+      - requests
+      - total_minutes
+      - avg_minutes
+      properties:
+        district:
+          type: string
+        name:
+          type: string
+        requests:
+          type: integer
+        total_minutes:
+          type: integer
+        avg_minutes:
+          type: number
+          description: total_minutes / requests; допуск порівняння 1e-9 (відносний)
+    PanelRow:
+      type: object
+      required:
+      - district
+      - boundary
+      - in_work
+      properties:
+        district:
+          type: string
+        boundary:
+          type: string
+          format: date-time
+          description: кінець інтервалу [початок, кінець), UTC
+        in_work:
+          type: integer
+        events:
+          type: integer
+  responses:
+    BadRequest:
+      description: Некоректний запит
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Потрібен токен API
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Не знайдено
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Запит із таким request_id уже прийнято
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unprocessable:
+      description: Неправильні дані
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: Черга заповнена; запит не прийнято
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
